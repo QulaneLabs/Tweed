@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/tweed-icon.png" alt="Tweed" width="120">
+  <img src="tweed-icon.png" alt="Tweed" width="120">
 </p>
 
 # Tweed
