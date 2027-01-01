@@ -7,50 +7,56 @@
 Tailored data access for your database. Tweed weaves your stored procedures, tables, views and functions into clean, fast C# code. An alternative to Entity Framework and Dapper for SQL Server stored procedures.
 For .NET 8 and later, and .NET Framework 4.6.2 and later.
 
-Install from NuGet: [Tweed](https://www.nuget.org/packages/Tweed) · [Tweed.Cli](https://www.nuget.org/packages/Tweed.Cli)
+Install from NuGet: [Tweed](https://www.nuget.org/packages/Tweed)
 
-| Package | What it is |
-| --- | --- |
-| `Tweed` | The library your project references. |
-| `Tweed.Cli` | The `tweed` command that reads the database and writes the C# code. Only for development. |
+A single package brings both parts:
 
-They are installed in different ways:
-
-- `Tweed` is added to your project with `dotnet add package`. You see it in the dependencies of the project, and it travels with your application.
-- `Tweed.Cli` is a tool, not a reference. You install it once per solution with `dotnet tool install`, and it is listed in `dotnet-tools.json`. You do not see it in the dependencies of the project, and it is never part of your application.
+- **The library**, which your application uses to call the database.
+- **The `tweed` command**, which reads the database and writes the C# code. It is only for development and is never part of your application.
 
 Supported engines: SQL Server 2012 and later. See [Limitations](#limitations).
 
 - **Typed**: every procedure, table, view and function becomes C# with the names of your database.
 - **Fast**: as fast as ADO.NET written by hand, with async and parallel calls. See [Speed](#speed).
+- **Bulk**: send a list to a procedure or insert it in a table, in one call. See [Bulk](#bulk).
 - **Safe**: every value travels as a parameter. See [Security](#security).
 - **Small**: one command and one configuration file. You do not write the classes, and the generated code is plain C# that you can read.
 
 ## Install
 
-In the folder of the solution:
+Add `Tweed` from the NuGet window of Visual Studio, or with:
 
 ```
-dotnet new tool-manifest
-dotnet tool install Tweed.Cli
-dotnet add <project> package Tweed
+dotnet add package Tweed
 ```
 
-In the Package Manager Console of Visual Studio the commands are `tweed <command>`. Anywhere else, `dotnet tweed <command>`.
+Build the project once, and the `tweed` command works in any terminal: Developer PowerShell, PowerShell, cmd. There is nothing else to install. In the Package Manager Console of Visual Studio it works even before building.
+
+The command needs .NET 8 or later on the computer where you develop, also for .NET Framework projects.
+
+What that first build does:
+
+- It leaves a small file, `tweed.cmd`, in the folder of the global tools of .NET, `%USERPROFILE%\.dotnet\tools` (`tweed` in `~/.dotnet/tools` on Linux and macOS). Nothing is added to your project.
+- .NET already has that folder in your PATH. On Windows, if it is missing, Tweed adds it to the PATH of your user, and the build tells you to open a new terminal. On Linux and macOS, the build tells you to add it.
+- It happens once for each version, and it does not need administrator rights. When you update Tweed, the command is updated too. If your projects use different versions, `tweed` runs the version of each project.
+- It never happens on a build server or in a container. To turn it off, write `<TweedGlobalCommand>false</TweedGlobalCommand>` in the project.
+- To remove the command, delete that file.
 
 ## First steps
+
+In the folder of the project, after building it once:
 
 1. Create the connection. Tweed asks for the server, the database and how to sign in, and tests it:
 
    ```
-   dotnet tweed conn ShopDB
+   tweed conn ShopDB
    ```
 
 2. Generate a procedure and a table:
 
    ```
-   dotnet tweed update --sp Sales.UspCustomerList
-   dotnet tweed update --table Customer
+   tweed update --sp Sales.UspCustomerList
+   tweed update --table Customer
    ```
 
 3. Put the connection your application uses in its `appsettings.json`:
@@ -80,7 +86,7 @@ In the Package Manager Console of Visual Studio the commands are `tweed <command
    var active = shopDb.Customer.Where(c => c.Active).ToList();
    ```
 
-`ShopApp` is the namespace of your project. When something changes in the database, run `dotnet tweed update`.
+`ShopApp` is the namespace of your project. When something changes in the database, run `tweed update`.
 
 ## Commands
 
@@ -144,11 +150,15 @@ Tweed
     Functions.cs
       Functions.Sales.cs
         FnOrderTotal.cs
+    Types.cs
+      Types.Sales.cs
+        OrderLineType.cs
   tweed.json
 ```
 
 - First the kind, then the schema. What belongs to `dbo` goes directly under the kind.
 - A folder cannot have two files with the same name. When a name is already taken, the new file gets its schema or its kind in front, like `Functions.Sales.cs`. The files that already exist never change their name.
+- `Types.cs` has the table types that your procedures receive. They come on their own with the procedure, so they are not in `tweed.json`.
 - The first connection is directly in `Tweed`. Each of the others has its own folder, such as `Tweed/Billing`.
 - The nesting works in SDK-style projects and does not change your `.csproj`. It is in `tweed.nesting.targets`, which Tweed writes and Visual Studio does not show. With Visual Studio open, the new files appear level by level, so the command takes a few seconds more.
 - Only `tweed.json` is edited by hand. To add your own code to a generated class, write another `partial class` in a file of your own.
@@ -159,15 +169,23 @@ Tweed
 
 ## Updating Tweed
 
-Update the tool and the package to the same version, and run `tweed update`:
+Update the package, and run `tweed update`:
 
 ```
-dotnet tool update Tweed.Cli --version <version>
-dotnet add <project> package Tweed --version <version>
-dotnet tweed update
+dotnet add package Tweed
+dotnet build
+tweed update
 ```
 
 Tweed sees that the code was generated by another version and converts all of it. There is nothing to delete or ask for again: your connection and your lists stay the same. It only deletes files that it generated, after writing the new ones, and if something cannot be written it leaves everything as it was.
+
+If you come from version 1.0.0, the command was a separate package, `Tweed.Cli`. It is no longer needed:
+
+```
+dotnet tool uninstall Tweed.Cli
+```
+
+In that version, a parameter of a table type received a `DataTable`. After `tweed update` it receives a list. See [Bulk](#bulk).
 
 ## Use
 
@@ -277,9 +295,46 @@ var lines = await shopDb.Sales.FnOrderLinesAsync(1);
 
 ### Tables and views
 
-`Where`, `OrderBy`, `OrderByDescending`, `Take` and `Select` are translated to SQL. The query runs with `ToList`, `FirstOrDefault`, `Count` or `Any`, or their Async versions. They are read-only: use procedures to write.
+`Where`, `OrderBy`, `OrderByDescending`, `Take` and `Select` are translated to SQL. The query runs with `ToList`, `FirstOrDefault`, `Count` or `Any`, or their Async versions. To write, use procedures or [BulkInsert](#bulk).
 
 `Where` accepts comparisons, `&&`, `||`, `!`, `Contains`, `StartsWith`, `EndsWith`, `string.IsNullOrEmpty` and `list.Contains(c.Id)`. Anything else throws `NotSupportedException` instead of reading the whole table. NULL follows the rules of C#: `c.City != 5` includes the rows without city.
+
+### Bulk
+
+There are two ways to save many rows in one call. Both have an Async version and work inside a [transaction](#transactions).
+
+**Send a list to a procedure.** When a procedure has a parameter of a table type, its method receives a list, and Tweed writes the class of each row:
+
+```csharp
+// CREATE TYPE Sales.OrderLineType AS TABLE (ProductId int NOT NULL, Quantity int NOT NULL)
+// CREATE PROCEDURE Sales.UspOrderAddLines @OrderId int, @Lines Sales.OrderLineType READONLY
+var lines = new List<Sales_OrderLineType>
+{
+    new Sales_OrderLineType { ProductId = 1, Quantity = 2 },
+    new Sales_OrderLineType { ProductId = 2, Quantity = 5 }
+};
+shopDb.Sales.UspOrderAddLines(1, lines);
+```
+
+The procedure decides what to do with the rows. The list is sent row by row, without a copy in memory, and an empty or null list arrives as an empty table. Functions with a table type work the same way.
+
+**Insert directly in a table.** The rows are of the class of the table:
+
+```csharp
+var products = new List<Product>
+{
+    new Product { Name = "Pencil", Active = true },
+    new Product { Name = "Paper", Active = true }
+};
+shopDb.Product.BulkInsert(products);
+```
+
+- All the rows are saved, or none if something fails or is cancelled.
+- CHECK constraints and foreign keys are respected.
+- **The triggers of the table do not run.** To run them: `BulkInsert(products, triggers: true)`.
+- SQL Server fills the identity, computed and `rowversion` columns. What they have in the object is ignored, and the new identities are not returned.
+- Every other column is saved with the value of the object, also when the column has a DEFAULT.
+- The timeout is 30 seconds, like in every call: `BulkInsert(products, timeout: 300)`.
 
 ### Async and parallel calls
 
@@ -444,7 +499,7 @@ Tweed says it, with a warning when it generates or an error when it runs:
 - Procedures that use temporary tables or dynamic SQL, or that SQL Server cannot describe for another reason, need their columns in `results`. See the section above.
 - `geography`, `geometry`, `hierarchyid` and cursor parameters are not supported. A table with one of those columns is not generated; use a view without it.
 - A `decimal` with more than 28 or 29 digits does not fit the `decimal` of C#, and reading it is an error.
-- A list in `Where` accepts up to 2,000 values. For more, use a procedure with a table-valued parameter.
+- A list in `Where` accepts up to 2,000 values. For more, send the list to a procedure. See [Bulk](#bulk).
 - If a procedure or a table changes and you do not run `tweed update`, a column that is missing or has another type is an error when it is read. `tweed check` shows what changed.
 
 Tweed does not say it, so keep it in mind:
@@ -453,7 +508,8 @@ Tweed does not say it, so keep it in mind:
 - The value of `RETURN` and the messages of `PRINT` are not available. Use an OUTPUT parameter.
 - A null parameter is sent as NULL, and not as the default value of the procedure.
 - SQL Server sends a long `FOR JSON` or `FOR XML` in several rows. Join the text of all of them.
-- Tables and views are read-only.
+- Views are read-only. Tables accept `BulkInsert`, but not changing or deleting rows: use procedures.
+- `BulkInsert` does not run triggers unless you ask for it, and it does not return the new identities.
 
 Tested with SQL Server 2022 on .NET 8 and .NET 10. For .NET Framework 4.6.2 and later, Tweed compiles but the tests have not been run there yet. Azure SQL has not been tested.
 
