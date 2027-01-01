@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/tweed-icon.png" alt="Tweed" width="120">
+</p>
+
 # Tweed
 
 Tailored data access for your database. Tweed weaves your stored procedures, tables, views and functions into clean, fast C# code. An alternative to Entity Framework and Dapper for SQL Server stored procedures.
@@ -58,6 +62,8 @@ In the Package Manager Console of Visual Studio the commands are `tweed <command
      }
    }
    ```
+
+   This is the connection your application uses when it runs. The one in `tweed.json` is separate and is only used to generate the code.
 
    `TrustServerCertificate=True` is for a local or known server without a public certificate.
 
