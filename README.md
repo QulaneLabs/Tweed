@@ -1,6 +1,6 @@
 # Tweed
 
-Tailored data access for your database. Tweed weaves your stored procedures, tables, views and functions into clean, fast C# code.
+Tailored data access for your database. Tweed weaves your stored procedures, tables, views and functions into clean, fast C# code. An alternative to Entity Framework and Dapper for SQL Server stored procedures.
 For .NET 8 and later, and .NET Framework 4.6.2 and later.
 
 Install from NuGet: [Tweed](https://www.nuget.org/packages/Tweed) · [Tweed.Cli](https://www.nuget.org/packages/Tweed.Cli)
@@ -330,19 +330,19 @@ The SQL inside a procedure belongs to its author. If a procedure joins its param
 
 A procedure that returns about 8,800 rows of 28 columns, called from a Windows server against a production SQL Server database. Less is better.
 
-| | Tweed | ADO.NET by hand | Competitor A | Competitor B |
+| | Tweed | ADO.NET by hand | Dapper | EF 6 |
 | --- | ---: | ---: | ---: | ---: |
 | Work to read the rows and build the objects (ms) | **83** | 83 | 101 | 94 |
 | Memory used by a call (KB) | **8,372** | 9,850 | 10,059 | 9,623 |
 
 - The time the procedure takes in SQL Server is separate and the same for every library, and the total of a call depends on it. It is not part of this measurement, which compares only what each library does with the rows once it receives them.
-- **The work and the memory are what a library decides.** Tweed did less work than both competitors in each of the three runs, and used the least memory. In work it is tied with ADO.NET written by hand.
-- **The first call of an application** took 4.4 s in two runs with Competitor B, which prepares its model, and 2.1 and 3.2 s with Tweed. These times do include the procedure, about two seconds. Competitor A was not measured in this point.
+- **The work and the memory are what a library decides.** Tweed did less work than Dapper and EF 6 in each of the three runs, and used the least memory. In work it is tied with ADO.NET written by hand.
+- **The first call of an application** took 4.4 s in two runs with EF 6, which prepares its model, and 2.1 and 3.2 s with Tweed. These times do include the procedure, about two seconds. The first call of Dapper was not measured.
 - This is one case: a large and wide result. The tables below have others, and your numbers depend on your procedures, your network and your server.
 
 The work of each run, in milliseconds:
 
-| Run | Tweed | ADO.NET by hand | Competitor A | Competitor B |
+| Run | Tweed | ADO.NET by hand | Dapper | EF 6 |
 | --- | ---: | ---: | ---: | ---: |
 | 1 | 81 | 80 | 105 | 85 |
 | 2 | 83 | 83 | 101 | 94 |
@@ -351,16 +351,17 @@ The work of each run, in milliseconds:
 How it was measured, to repeat it:
 
 - All of them run in the same process, with the same connection, parameters and day of data, and take turns to go first. Each run calls the procedure three times with each one, after a first call that does not count, and takes the median. The table above has the median of the three runs.
-- Competitor A fills the same class that Tweed generates. Competitor B uses its own class and its own SQL Server library, and it does not track the objects of a procedure. The rows and the 28 columns were compared and are the same in all three. ADO.NET by hand reads the values without building objects.
+- Dapper fills the same class that Tweed generates. EF 6 uses its own class and its own SQL Server library, and it does not track the objects of a procedure. The rows and the 28 columns were compared and are the same in all three. ADO.NET by hand reads the values without building objects.
 - The response arrives when `ExecuteReader` returns, with the first row ready to read. SqlClient reports that moment in its diagnostic events, so the calls are not changed.
 - The work is the processor time of the thread from that moment until the list is complete. It does not count the time waiting for SQL Server or for the network.
+- Dapper 2.1.66 and Entity Framework 6.4.4 (EF 6). Entity Framework Core was not measured.
 - .NET 11 on Windows, with `TieredCompilation` off so that all the code is optimized from the start.
 
 ### By size of the result
 
 Median time of the whole call, in milliseconds, with the database on the same machine and a procedure that does almost nothing. Less is better.
 
-| | Rows | Tweed | ADO.NET by hand | Competitor A | Competitor B |
+| | Rows | Tweed | ADO.NET by hand | Dapper | EF 6 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Procedure | 10 | 0.38 | 0.37 | 0.40 | 0.67 |
 | Procedure | 1,000 | 1.10 | 1.09 | 1.16 | 1.35 |
@@ -375,11 +376,11 @@ Median time of the whole call, in milliseconds, with the database on the same ma
 | Where and Select of 2 columns | 1,000 | 0.81 | 0.77 | 0.78 | 1.18 |
 | Where and Select of 2 columns | 100,000 | 37.0 | 37.1 | 38.0 | 37.3 |
 
-With its fastest setting for reading, Competitor B takes 0.73, 1.58 and 68.8 ms in the table with `Where`.
+Entity Framework tracks the objects of a table by default. With `AsNoTracking`, EF 6 takes 0.73, 1.58 and 68.8 ms in the table with `Where`.
 
 Memory used by a call, in KB:
 
-| | Rows | Tweed | ADO.NET by hand | Competitor A | Competitor B |
+| | Rows | Tweed | ADO.NET by hand | Dapper | EF 6 |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Procedure | 10 | 7 | 6 | 8 | 54 |
 | Procedure | 1,000 | 207 | 206 | 319 | 494 |
@@ -388,15 +389,15 @@ Memory used by a call, in KB:
 | Table with Where | 1,000 | 210 | 207 | 320 | 1,576 |
 | Table with Where | 100,000 | 21,324 | 21,337 | 32,597 | 147,608 |
 
-- Differences of a few percent are noise: Tweed, Competitor A and ADO.NET by hand are tied. They all spend most of the time waiting for SQL Server.
-- Against Competitor B, Tweed wins clearly in small and medium results. In very large results the time is that of reading the rows, and they are close.
+- Differences of a few percent are noise: Tweed, Dapper and ADO.NET by hand are tied. They all spend most of the time waiting for SQL Server.
+- Tweed takes less time than EF 6 in small and medium results. In very large results the time is that of reading the rows, and they are close, except in a table that EF 6 tracks.
 - The translation of each `Where` and `Select` is kept and used again. Only the values change, and they are never kept.
-- Measured with .NET 10, Microsoft.Data.SqlClient 7.1.2 and SQL Server 2022 on the same Linux machine (4 cores), with a row of 8 columns. Every call opens its connection from the pool. With a real network the differences are smaller.
+- Measured with .NET 10, Microsoft.Data.SqlClient 7.1.2, Dapper 2.1.100, Entity Framework 6.5.2 and SQL Server 2022 on the same Linux machine (4 cores), with a row of 8 columns. Every call opens its connection from the pool. With a real network the differences are smaller.
 
 ### What you gain
 
 - **The speed of code written by hand.** Tweed reads your data as fast as ADO.NET written by hand, without you writing or maintaining it.
-- **Less memory with large results.** When a procedure returns many rows, Tweed uses less memory than both libraries compared, so your server has more room for everything else.
+- **Less memory with large results.** When a procedure returns many rows, Tweed uses less memory than Dapper and EF 6, so your server has more room for everything else.
 - **No classes and no mapping to write.** One command creates them from your database, and the compiler tells you when something no longer matches.
 - **Nothing in the way.** The time of a call is set by your procedure, and it is the same with any library. Tweed adds as little as possible on top of it.
 
